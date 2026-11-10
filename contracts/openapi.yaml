@@ -1,0 +1,116 @@
+openapi: 3.1.0
+info:
+  title: Orion Intelligence API
+  version: 0.1.0
+  description: Versioned read-only and paper-intelligence API. No order or signing routes.
+servers:
+  - url: /api/v1
+paths:
+  /health:
+    get:
+      operationId: health
+      responses:
+        '200':
+          description: Service health
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /markets/{symbol}/candles:
+    get:
+      operationId: candles
+      parameters:
+        - {name: symbol, in: path, required: true, schema: {type: string}}
+        - {name: interval, in: query, schema: {type: string, default: 4h}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200':
+          description: Market candle series with source and live-data flag
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarketResponse'
+  /strategies/smc/proposals:
+    post:
+      operationId: smcProposal
+      parameters:
+        - {name: symbol, in: query, schema: {type: string, default: BTCUSDT}}
+        - {name: interval, in: query, schema: {type: string, default: 4h}}
+      responses:
+        '200':
+          description: Explainable strategy proposal only, never an order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proposal'
+  /risk/evaluate:
+    post:
+      operationId: evaluateRisk
+      parameters:
+        - {name: data_is_fresh, in: query, schema: {type: boolean, default: false}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Proposal'}
+      responses:
+        '200':
+          description: Risk veto decision. Live execution is always false.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RiskDecision'}
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status, service, api_version]
+      properties:
+        status: {type: string, const: ok}
+        service: {type: string}
+        api_version: {type: string}
+    Candle:
+      type: object
+      required: [venue, symbol, interval, timestamp, open, high, low, close, volume, source]
+      properties:
+        venue: {type: string}
+        symbol: {type: string}
+        interval: {type: string}
+        timestamp: {type: string, format: date-time}
+        open: {type: number, exclusiveMinimum: 0}
+        high: {type: number, exclusiveMinimum: 0}
+        low: {type: number, exclusiveMinimum: 0}
+        close: {type: number, exclusiveMinimum: 0}
+        volume: {type: number, minimum: 0}
+        source: {type: string, enum: [fixture, public_api]}
+    MarketResponse:
+      type: object
+      required: [data, source, is_live]
+      properties:
+        data: {type: array, items: {$ref: '#/components/schemas/Candle'}}
+        source: {type: string, const: fixture}
+        is_live: {type: boolean, const: false}
+    Proposal:
+      type: object
+      required: [proposal_id, strategy_id, strategy_version, venue, symbol, timeframe, direction, structure_tags, rationale, target_zones, created_at, execution]
+      properties:
+        proposal_id: {type: string, format: uuid}
+        strategy_id: {type: string}
+        strategy_version: {type: string}
+        venue: {type: string}
+        symbol: {type: string}
+        timeframe: {type: string}
+        direction: {type: string, enum: [long, short, neutral]}
+        structure_tags: {type: array, items: {type: string, enum: [BOS, CHOCH, LIQUIDITY_SWEEP, DISPLACEMENT, ORDER_BLOCK, FAIR_VALUE_GAP]}}
+        rationale: {type: string}
+        entry_zone: {type: array, items: {type: number}, minItems: 2, maxItems: 2, nullable: true}
+        invalidation: {type: number, nullable: true}
+        target_zones: {type: array, items: {type: array, items: {type: number}, minItems: 2, maxItems: 2}}
+        created_at: {type: string, format: date-time}
+        execution: {type: string, const: none}
+    RiskDecision:
+      type: object
+      required: [allowed_for_paper, veto_reasons, live_execution_allowed]
+      properties:
+        allowed_for_paper: {type: boolean}
+        veto_reasons: {type: array, items: {type: string}}
+        live_execution_allowed: {type: boolean, const: false}
