@@ -60,6 +60,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.orion.trader.data.HttpOrionRepository
+import com.orion.trader.data.OrionApiException
+import com.orion.trader.ui.BackendStatusCard
+import com.orion.trader.ui.ConnectionState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -116,6 +125,27 @@ class MainActivity : ComponentActivity() {
 
 @Composable private fun OrionApp() {
     var screen by remember { mutableStateOf(Screen.Chat) }
+    var connection by remember { mutableStateOf(ConnectionState.Idle) }
+    var connectionError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val repository = remember { HttpOrionRepository(BuildConfig.ORION_API_BASE_URL) }
+    fun checkBackend() {
+        connection = ConnectionState.Loading
+        connectionError = null
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { repository.health() }
+                connection = ConnectionState.Connected
+            } catch (e: Exception) {
+                connection = ConnectionState.Error
+                connectionError = when (e) {
+                    is OrionApiException -> "Backend unavailable or API error. No market data loaded."
+                    else -> "Cannot reach Orion backend. Check server/network."
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { checkBackend() }
     var menuOpen by remember { mutableStateOf(false) }
     var walletNotice by remember { mutableStateOf(false) }
     val reduceMotion = android.os.Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled()
@@ -136,7 +166,7 @@ class MainActivity : ComponentActivity() {
                         }, label = "orion-page"
                     ) { page ->
                         when (page) {
-                            Screen.Chat -> ChatScreen(tablet, onNavigate = { screen = it })
+                            Screen.Chat -> ChatScreen(tablet, onNavigate = { screen = it }, connection = connection, connectionError = connectionError, onRetry = ::checkBackend)
                             Screen.Desk -> DeskScreen()
                             Screen.Strategies -> StrategiesScreen()
                             Screen.Options -> OptionsScreen()
@@ -229,11 +259,11 @@ class MainActivity : ComponentActivity() {
     Row(Modifier.fillMaxWidth().padding(top=3.dp).clip(RoundedCornerShape(9.dp)).background(if(screen==selected) Color(0xFF292929) else Color.Transparent).clickable{onSelect(screen)}.padding(horizontal=10.dp,vertical=11.dp),verticalAlignment=Alignment.CenterVertically){OrionIcon(screen.icon,Modifier.size(18.dp),if(screen==selected) White else Muted);Spacer(Modifier.width(12.dp));Text(screen.title,fontSize=11.sp,color=if(screen==selected) White else Soft)}
 }
 
-@Composable private fun ChatScreen(tablet:Boolean,onNavigate:(Screen)->Unit) {
+@Composable private fun ChatScreen(tablet:Boolean,onNavigate:(Screen)->Unit,connection:ConnectionState,connectionError:String?,onRetry:()->Unit) {
     var prompt by remember{mutableStateOf("")};val keyboard= LocalSoftwareKeyboardController.current
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal=if(tablet) 36.dp else 13.dp, vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f));Column(Modifier.widthIn(max=640.dp).fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){AnimatedOrb();Text("Hello, Trader",fontSize=13.sp,color=Muted,modifier=Modifier.padding(bottom=12.dp));Text("How can I help\nyou trade smarter?",fontSize=if(tablet) 45.sp else 35.sp,lineHeight=if(tablet) 53.sp else 41.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-1).sp,textAlign=TextAlign.Center,color=White);Text("Ask about the market, a chart setup, options risk or your Orion wallet. I’ll explain my thinking and keep actions in your hands.",fontSize=12.sp,lineHeight=19.sp,color=Muted,textAlign=TextAlign.Center,modifier=Modifier.widthIn(max=360.dp).padding(top=12.dp))}
-        Spacer(Modifier.weight(1f));Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom=9.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("Market briefing","Options exposure","Review a chart","Wallet check-in").forEach{Suggestion(it){prompt=when(it){"Market briefing"->"Give me a market briefing for BTC and ETH";"Options exposure"->"Explain my options exposure and max loss";"Review a chart"->"Review this chart setup";else->"Check my wallet activity"}}}}
+        Spacer(Modifier.weight(1f));BackendStatusCard(connection,connectionError,onRetry);Spacer(Modifier.height(9.dp));Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom=9.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("Market briefing","Options exposure","Review a chart","Wallet check-in").forEach{Suggestion(it){prompt=when(it){"Market briefing"->"Give me a market briefing for BTC and ETH";"Options exposure"->"Explain my options exposure and max loss";"Review a chart"->"Review this chart setup";else->"Check my wallet activity"}}}}
         Row(Modifier.widthIn(max=760.dp).fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
             IconButtonCircle("plus"){ }; Surface(color=Color(0xFF202020),shape=CircleShape,border=BorderStroke(1.dp,Color(0xFF414141)),modifier=Modifier.weight(1f).height(54.dp)) {Row(Modifier.fillMaxSize().padding(start=17.dp,end=5.dp),verticalAlignment=Alignment.CenterVertically){BasicTextField(prompt,{prompt=it},Modifier.weight(1f),singleLine=true,textStyle=MaterialTheme.typography.bodyMedium.copy(color=White,fontSize=13.sp),decorationBox={inner->Box{if(prompt.isEmpty())Text("Ask Orion anything…",fontSize=13.sp,color=Muted);inner()}});Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFF333333)).clickable{keyboard?.hide()},contentAlignment=Alignment.Center){OrionIcon("wave",Modifier.size(18.dp),White)}} }
             IconButtonCircle("mic"){ }
